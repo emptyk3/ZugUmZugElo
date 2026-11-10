@@ -6,10 +6,12 @@ import styles from "./page.module.css";
 import PlayerAvatar from "@/components/PlayerAvatar";
 import PlayerAliasLink from "@/components/PlayerAliasLink";
 import { reviewReasonLabel } from "@/lib/games/review-labels";
+import { excludePlayersSelectedElsewhere, keepNewerPlayerSearchFocus } from "@/lib/games/player-search-form";
 import { compressClientImage } from "@/lib/images/compress-client-image";
 
 type PlayerOption = { id: string; alias: string; user?: { profileImageUrl: string | null } | null };
 type MissionOption = { id: string; name: string };
+type PlayerSearchResult = { query: string; matches: PlayerOption[] };
 type SavedGame = {
   gameId: string;
   status: "CONFIRMED" | "PENDING";
@@ -75,7 +77,7 @@ export default function AddGamePage() {
   const [participants, setParticipants] = useState<Participant[]>(() =>
     Array.from({ length: 4 }, (_, index) => createParticipant(index + 1)),
   );
-  const [players, setPlayers] = useState<PlayerOption[]>([]);
+  const [playerSearchResults, setPlayerSearchResults] = useState<Record<number, PlayerSearchResult>>({});
   const [missions, setMissions] = useState<MissionOption[]>([]);
   const [optionsError, setOptionsError] = useState("");
   const [optionsLoading, setOptionsLoading] = useState(true);
@@ -117,11 +119,21 @@ export default function AddGamePage() {
   const focusedPlayerQuery = participants.find(({ id }) => id === focusedPlayerId)?.playerQuery ?? "";
   useEffect(() => {
     if (focusedPlayerId === null) return;
+    const participantId = focusedPlayerId;
+    const query = focusedPlayerQuery;
     let active = true;
     const timeout = window.setTimeout(() => {
-      searchPlayers(focusedPlayerQuery)
-        .then((matches) => { if (active) setPlayers(matches); })
-        .catch(() => { if (active) setPlayers([]); });
+      searchPlayers(query)
+        .then((matches) => {
+          if (active) {
+            setPlayerSearchResults((current) => ({ ...current, [participantId]: { query, matches } }));
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setPlayerSearchResults((current) => ({ ...current, [participantId]: { query, matches: [] } }));
+          }
+        });
     }, 150);
     return () => {
       active = false;
@@ -191,13 +203,10 @@ export default function AddGamePage() {
   }
 
   function availablePlayers(participantId: number) {
-    const selectedElsewhere = new Set(
-      participants
-        .filter((participant) => participant.id !== participantId)
-        .map(({ playerId }) => playerId)
-        .filter(Boolean),
-    );
-    return players.filter((player) => !selectedElsewhere.has(player.id));
+    const participant = participants.find(({ id }) => id === participantId);
+    const result = playerSearchResults[participantId];
+    const matches = participant && result?.query === participant.playerQuery ? result.matches : [];
+    return excludePlayersSelectedElsewhere(matches, participants, participantId);
   }
 
   function openNewPlayerDialog(targetId?: number) {
@@ -227,9 +236,6 @@ export default function AddGamePage() {
         setNewPlayerError(result.error ?? "Der Spieler konnte nicht angelegt werden.");
         return;
       }
-      setPlayers((current) =>
-        [...current, result.player].sort((left, right) => left.alias.localeCompare(right.alias, "de")),
-      );
       selectPlayer(newPlayerTargetId, result.player);
       setNewPlayerTargetId(null);
       setNewPlayerName("");
@@ -480,7 +486,7 @@ export default function AddGamePage() {
                             placeholder="Alias eingeben"
                             value={participant.playerQuery}
                             onFocus={() => setFocusedPlayerId(participant.id)}
-                            onBlur={() => window.setTimeout(() => setFocusedPlayerId(null), 100)}
+                            onBlur={() => window.setTimeout(() => setFocusedPlayerId((current) => keepNewerPlayerSearchFocus(current, participant.id)), 100)}
                             onChange={(event) => updatePlayerQuery(participant.id, event.target.value)}
                           />
                         </label>
