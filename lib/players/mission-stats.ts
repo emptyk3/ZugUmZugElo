@@ -1,5 +1,6 @@
 import { median } from "../statistics/distribution.ts";
 import { equalNumber } from "../statistics/types.ts";
+import { playerMissionKey } from "../statistics/mission-elo.ts";
 
 export type MissionDefinition = { id: string; name: string; sortOrder: number };
 export type MissionParticipation = {
@@ -14,13 +15,14 @@ export type MissionStat = {
   highestScore: { value: number; gameId: string; playedAt: Date } | null;
   kept: number; drawn: number; keptRate: number | null; isWithoutMission: boolean; isTotal: boolean;
   missionRank: number | null;
+  missionElo: number | null;
 };
 
-export type MissionHighlightMetric = "wins" | "winRate" | "averagePlacement" | "medianPoints" | "averagePoints" | "highestScore";
+export type MissionHighlightMetric = "wins" | "winRate" | "averagePlacement" | "medianPoints" | "averagePoints" | "highestScore" | "missionElo";
 export type MissionHighlightRank = 1 | 2 | 3;
 export type MissionHighlightRankings = Record<MissionHighlightMetric, Record<string, MissionHighlightRank>>;
 
-const highlightMetrics: MissionHighlightMetric[] = ["wins", "winRate", "averagePlacement", "medianPoints", "averagePoints", "highestScore"];
+const highlightMetrics: MissionHighlightMetric[] = ["wins", "winRate", "averagePlacement", "medianPoints", "averagePoints", "highestScore", "missionElo"];
 
 const populationStandardDeviation = (values: number[], mean: number | null) => mean === null
   ? null
@@ -44,19 +46,19 @@ function summarize(id: string, name: string, sortOrder: number, items: MissionPa
     highestScore: highest ? { value: highest.points, gameId: highest.gameId, playedAt: highest.playedAt } : null,
     kept: flags.isTotal ? items.filter((row) => row.missionKept).length : items.length,
     drawn, keptRate: drawn === 0 ? null : (flags.isTotal ? items.filter((row) => row.missionKept).length : items.length) / drawn,
-    isWithoutMission: Boolean(flags.isWithoutMission), isTotal: Boolean(flags.isTotal), missionRank: null,
+    isWithoutMission: Boolean(flags.isWithoutMission), isTotal: Boolean(flags.isTotal), missionRank: null, missionElo: null,
   };
 }
 
 const bestOrder = (a: MissionStat, b: MissionStat) =>
-  (a.averagePlacement ?? Infinity) - (b.averagePlacement ?? Infinity) || (b.winRate ?? -1) - (a.winRate ?? -1) ||
+  (b.missionElo ?? -Infinity) - (a.missionElo ?? -Infinity) || (a.averagePlacement ?? Infinity) - (b.averagePlacement ?? Infinity) || (b.winRate ?? -1) - (a.winRate ?? -1) ||
   (b.averagePoints ?? -Infinity) - (a.averagePoints ?? -Infinity) || a.name.localeCompare(b.name, "de");
 const worstOrder = (a: MissionStat, b: MissionStat) =>
-  (b.averagePlacement ?? -Infinity) - (a.averagePlacement ?? -Infinity) || (a.winRate ?? Infinity) - (b.winRate ?? Infinity) ||
+  (a.missionElo ?? Infinity) - (b.missionElo ?? Infinity) || (b.averagePlacement ?? -Infinity) - (a.averagePlacement ?? -Infinity) || (a.winRate ?? Infinity) - (b.winRate ?? Infinity) ||
   (a.averagePoints ?? Infinity) - (b.averagePoints ?? Infinity) || a.name.localeCompare(b.name, "de");
 
 const samePerformance = (a: MissionStat, b: MissionStat) =>
-  equalNumber(a.averagePlacement!, b.averagePlacement!) && equalNumber(a.winRate!, b.winRate!) && equalNumber(a.averagePoints!, b.averagePoints!);
+  equalNumber(a.missionElo!, b.missionElo!);
 
 function createHighlightRankings(rows: MissionStat[]): MissionHighlightRankings {
   return Object.fromEntries(highlightMetrics.map((metric) => {
@@ -77,19 +79,21 @@ function createHighlightRankings(rows: MissionStat[]): MissionHighlightRankings 
   })) as MissionHighlightRankings;
 }
 
-export function calculateMissionStats(rows: MissionParticipation[], catalog: MissionDefinition[] = []) {
+export function calculateMissionStats(rows: MissionParticipation[], catalog: MissionDefinition[] = [], playerId = "", ratings: ReadonlyMap<string, number> = new Map()) {
   const definitions = catalog.length ? [...catalog] : [...new Map(rows.map((row) => [row.mission.id, row.mission])).values()];
   definitions.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "de"));
   const missionRows = definitions.map((mission) => {
     const drawn = rows.filter((row) => row.mission.id === mission.id).length;
     const kept = rows.filter((row) => row.mission.id === mission.id && row.missionKept);
-    return summarize(mission.id, mission.name, mission.sortOrder, kept, drawn);
+    const stat = summarize(mission.id, mission.name, mission.sortOrder, kept, drawn);
+    return { ...stat, missionElo: stat.games ? ratings.get(playerMissionKey(playerId, mission.id)) ?? 1500 : null };
   });
-  const withoutMission = summarize("without-mission", "Ohne Mission", Number.MAX_SAFE_INTEGER, rows.filter((row) => !row.missionKept), rows.length, { isWithoutMission: true });
+  const withoutMissionBase = summarize("without-mission", "Ohne Mission", Number.MAX_SAFE_INTEGER, rows.filter((row) => !row.missionKept), rows.length, { isWithoutMission: true });
+  const withoutMission = { ...withoutMissionBase, missionElo: withoutMissionBase.games ? ratings.get(playerMissionKey(playerId, "without-mission")) ?? 1500 : null };
   const total = summarize("total", "Gesamt", -1, rows, rows.length, { isTotal: true });
   const categories = [...missionRows, withoutMission];
   const qualified = categories.filter((row) => row.games >= 3).sort(bestOrder);
-  const unqualified = categories.filter((row) => row.games < 3).sort((a, b) => a.name.localeCompare(b.name, "de") || a.id.localeCompare(b.id));
+  const unqualified = categories.filter((row) => row.games < 3).sort((a, b) => (b.missionElo ?? -Infinity) - (a.missionElo ?? -Infinity) || a.name.localeCompare(b.name, "de") || a.id.localeCompare(b.id));
   let previous: MissionStat | null = null;
   let missionRank = 0;
   const rankedCategories = qualified.map((row, index) => {
@@ -97,7 +101,7 @@ export function calculateMissionStats(rows: MissionParticipation[], catalog: Mis
     previous = row;
     return { ...row, missionRank };
   });
-  const hasEnoughHighlights = qualified.length >= 2;
+  const hasEnoughHighlights = qualified.length >= 1;
   return {
     rows: [total, ...rankedCategories, ...unqualified],
     rankings: createHighlightRankings(qualified),

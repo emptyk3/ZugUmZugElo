@@ -61,7 +61,7 @@ test("Median Punkte rankt ungerundete Werte absteigend mit Gleichständen und Oh
 const rankedRow = (id: string, value: number | null, without = false): MissionStatisticRow => ({
   id, name: id, isWithoutMission: without, drawn: value, drawnRate: value, kept: value, keptRate: value,
   wins: value ?? 0, winRate: value, averagePlacement: value, placementStandardDeviation: value,
-  medianPoints: value, averagePoints: value, pointsStandardDeviation: value, averageRatingChange: value,
+  medianPoints: value, averagePoints: value, pointsStandardDeviation: value, missionElo: value ?? 1500, averageRatingChange: value,
 });
 
 test("alle sieben Leistungswerte verwenden Top 3, Verteilungs- und σ-Werte nie", () => {
@@ -118,7 +118,7 @@ test("Standardsortierung verwendet Ø Platz, Sieg-%, Ø Punkte, Name und stabile
 test("Missions-UI enthält σ-Spalten, ±-Spalte, Vorzeichen, Sortierhinweis und Rangkennzeichnung", () => {
   const page = readFileSync("app/statistik/page.tsx", "utf8");
   const statistics = readFileSync("lib/statistics/mission-statistics.ts", "utf8");
-  assert.match(page, /<th>Ø Platz<\/th><th className=\{styles\.sigmaHeader\}>σ<\/th><th>Median Punkte<\/th><th>Ø Punkte<\/th><th className=\{styles\.sigmaHeader\}>σ<\/th><th>Ø Elo ±<\/th>/);
+  assert.match(page, /<th>Ø Platz<\/th><th className=\{styles\.sigmaHeader\}>σ<\/th><th>Median Punkte<\/th><th>Ø Punkte<\/th><th className=\{styles\.sigmaHeader\}>σ<\/th><th>Missions-Elo<\/th><th>Ø Elo ±<\/th>/);
   assert.equal(page.match(/className=\{styles\.sigmaHeader\}>σ<\/th>/g)?.length, 2);
   assert.doesNotMatch(page, /Σ|σ Platz|σ Punkte/);
   assert.doesNotMatch(page, /<th>Ø Punkte \(Sieg\)<\/th>|<th>Max\. Punkte<\/th>|rankings\.averageWinnerPoints|rankings\.maxPoints/);
@@ -127,12 +127,12 @@ test("Missions-UI enthält σ-Spalten, ±-Spalte, Vorzeichen, Sortierhinweis und
   assert.match(page, /value > 0 \? `\+\$\{number/);
   assert.match(page, /value < 0 \? `−\$\{number/);
   assert.match(page, /averageRatingChange/);
-  assert.match(page, /Die Reihenfolge richtet sich nach der durchschnittlichen Platzierung/);
+  assert.match(page, /Die Reihenfolge richtet sich nach der Missions-Elo/);
   assert.match(page, /Bei der Auswertung von Missionen werden nur Partien berücksichtigt, in denen die jeweilige Mission behalten wurde/);
   assert.match(page, /„Ohne Mission“ umfasst alle Partien, in denen die gezogene Mission nicht behalten wurde/);
   assert.doesNotMatch(page, /Mission 1–6/);
-  assert.match(page, /missionRankCell\}>\{index < 3 \? missionMedals/);
-  assert.match(page, /: `\$\{index \+ 1\}\.\`/);
+  assert.match(page, /missionRankCell\}>\{rank <= 3 \? missionMedals/);
+  assert.match(page, /: `\$\{rank\}\.\`/);
   assert.match(page, /1: "🏆", 2: "🥈", 3: "🥉"/);
   assert.match(page, /rank=\{statistics\.rankings\.averagePlacement\[row\.id\]\} showMedal=\{false\} goldPairSide="end">\{row\.placementStandardDeviation === null \? "Keine Daten" : `± \$\{number\(row\.placementStandardDeviation, 2\)\}`\}/);
   assert.match(page, /rank=\{statistics\.rankings\.averagePoints\[row\.id\]\} showMedal=\{false\} goldPairSide="end">\{row\.pointsStandardDeviation === null \? "Keine Daten" : `± \$\{number\(row\.pointsStandardDeviation, 1\)\}`\}/);

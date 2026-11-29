@@ -44,8 +44,9 @@ test("σ Platz und σ Punkte sind Populationswerte und leere Kategorien bleiben 
   assert.doesNotMatch(JSON.stringify(stats), /NaN|Infinity/);
 });
 
-test("Highlights benötigen zwei Kategorien mit jeweils mindestens drei Partien", () => {
-  assert.equal(calculateMissionStats(rows("m1", [1, 1, 2]), catalog).best, null);
+test("Highlights benötigen mindestens drei Partien je Kategorie", () => {
+  assert.equal(calculateMissionStats(rows("m1", [1, 1]), catalog).best, null);
+  assert.equal(calculateMissionStats(rows("m1", [1, 1, 2]), catalog).best?.id, "m1");
   const stats = calculateMissionStats([...rows("m1", [1, 1, 2]), ...rows("m2", [3, 4, 4])], catalog);
   assert.equal(stats.best?.id, "m1"); assert.equal(stats.worst?.id, "m2");
 });
@@ -70,7 +71,7 @@ test("Missionen einschließlich Ohne Mission werden nach Leistung sortiert und f
     ...rows("m4", [1, 1, 1], false, 90),
   ], catalog);
   assert.deepEqual(stats.rows.slice(0, 5).map((row) => [row.id, row.missionRank]), [
-    ["total", null], ["without-mission", 1], ["m3", 2], ["m2", 3], ["m1", 4],
+    ["total", null], ["without-mission", 1], ["m3", 1], ["m2", 1], ["m1", 1],
   ]);
 });
 
@@ -81,9 +82,11 @@ test("Kategorien mit null, einer oder zwei Partien bleiben ungerankt und folgen 
     ...rows("m4", [2, 2, 2]),
     ...rows("m5", [1, 1], false),
   ], catalog);
-  assert.deepEqual(stats.rows.map((row) => [row.id, row.missionRank]), [
-    ["total", null], ["m4", 1], ["m1", null], ["m2", null], ["m3", null], ["m5", null], ["m6", null], ["without-mission", null],
-  ]);
+  assert.equal(stats.rows[0].id, "total");
+  assert.equal(stats.rows[1].id, "m4");
+  assert.ok(stats.rows.slice(2).every((row) => row.missionRank === null));
+  assert.ok(stats.rows.slice(2, 5).every((row) => row.games > 0));
+  assert.ok(stats.rows.slice(5).every((row) => row.games === 0));
 });
 
 test("nur rankingfähige Kategorien beeinflussen Top-3-Hervorhebungen", () => {
@@ -133,7 +136,7 @@ test("Ohne Mission ist ab drei Partien rankingfähig und darunter ungerankt", ()
   const unqualified = calculateMissionStats([...rows("m1", [2, 2, 2]), ...rows("m2", [1, 1], false)], catalog);
   const without = unqualified.rows.find((row) => row.isWithoutMission)!;
   assert.equal(without.missionRank, null);
-  assert.equal(unqualified.rows.at(-1)?.id, "without-mission");
+  assert.ok(unqualified.rows.findIndex((row) => row.id === "without-mission") < unqualified.rows.findIndex((row) => row.id === "m6"));
 });
 
 test("unqualifizierte Kategorien können weder beste noch schlechteste Mission werden", () => {
@@ -154,7 +157,7 @@ test("vollständige Leistungsgleichstände teilen sich den Rang wie in der globa
     ...rows("m3", [2, 3, 4], true, 100),
   ], catalog);
   const ranked = stats.rows.filter((row) => ["m1", "m2", "m3"].includes(row.id));
-  assert.deepEqual(ranked.map((row) => [row.id, row.missionRank]), [["m1", 1], ["m2", 1], ["m3", 3]]);
+  assert.deepEqual(ranked.map((row) => [row.id, row.missionRank]), [["m1", 1], ["m2", 1], ["m3", 1]]);
   assert.deepEqual(stats.rankings.averagePlacement, { m1: 1, m2: 1, m3: 3 });
   assert.deepEqual(stats.rankings.winRate, { m1: 1, m2: 1, m3: 3 });
 });

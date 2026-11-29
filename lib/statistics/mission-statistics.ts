@@ -1,17 +1,19 @@
 import { compareGames, equalNumber, type MissionCatalogItem, type StatisticsGame } from "./types.ts";
 import { median } from "./distribution.ts";
+import { calculateGlobalMissionElo } from "./mission-elo.ts";
 
-export type MissionMetric = "drawn" | "drawnRate" | "kept" | "keptRate" | "wins" | "winRate" | "averagePlacement" | "medianPoints" | "averagePoints" | "averageRatingChange";
+export type MissionMetric = "drawn" | "drawnRate" | "kept" | "keptRate" | "wins" | "winRate" | "averagePlacement" | "medianPoints" | "averagePoints" | "missionElo" | "averageRatingChange";
 export type MissionStatisticRow = {
   id: string; name: string; isWithoutMission: boolean;
   drawn: number | null; drawnRate: number | null; kept: number | null; keptRate: number | null;
   wins: number; winRate: number | null; averagePlacement: number | null; placementStandardDeviation: number | null;
   medianPoints: number | null; averagePoints: number | null; pointsStandardDeviation: number | null; averageRatingChange: number | null;
+  missionElo: number;
 };
 
 export type MissionRank = 1 | 2 | 3;
-const metrics: MissionMetric[] = ["drawn", "drawnRate", "kept", "keptRate", "wins", "winRate", "averagePlacement", "medianPoints", "averagePoints", "averageRatingChange"];
-const performanceMetrics = new Set<MissionMetric>(["kept", "keptRate", "wins", "winRate", "averagePlacement", "medianPoints", "averagePoints", "averageRatingChange"]);
+const metrics: MissionMetric[] = ["drawn", "drawnRate", "kept", "keptRate", "wins", "winRate", "averagePlacement", "medianPoints", "averagePoints", "missionElo", "averageRatingChange"];
+const performanceMetrics = new Set<MissionMetric>(["kept", "keptRate", "wins", "winRate", "averagePlacement", "medianPoints", "averagePoints", "missionElo", "averageRatingChange"]);
 
 const populationStandardDeviation = (values: number[], mean: number | null) => mean === null
   ? null
@@ -30,7 +32,8 @@ const ascendingNullable = (left: number | null, right: number | null) => {
 };
 
 export function compareMissionRows(left: MissionStatisticRow, right: MissionStatisticRow) {
-  return ascendingNullable(left.averagePlacement, right.averagePlacement)
+  return right.missionElo - left.missionElo
+    || ascendingNullable(left.averagePlacement, right.averagePlacement)
     || descendingNullable(left.winRate, right.winRate)
     || descendingNullable(left.averagePoints, right.averagePoints)
     || left.name.localeCompare(right.name, "de")
@@ -60,6 +63,7 @@ export function createMissionRankings(rows: MissionStatisticRow[]) {
 
 export function calculateMissionStatistics(games: StatisticsGame[], catalog: MissionCatalogItem[]) {
   const sortedGames = [...games].sort(compareGames);
+  const missionElo = calculateGlobalMissionElo(sortedGames, catalog);
   const entries = sortedGames.flatMap((game) => game.participants.map((row) => ({ game, row })));
   const totalDrawn = entries.filter((entry) => catalog.some((mission) => mission.id === entry.row.missionId)).length;
   const summarize = (id: string, name: string, relevant: typeof entries, drawn: number | null, kept: number | null, without = false): MissionStatisticRow => {
@@ -69,7 +73,7 @@ export function calculateMissionStatistics(games: StatisticsGame[], catalog: Mis
     const averagePlacement = placements.length ? placements.reduce((sum, value) => sum + value, 0) / placements.length : null;
     const averagePoints = points.length ? points.reduce((sum, value) => sum + value, 0) / points.length : null;
     return {
-      id, name, isWithoutMission: without, drawn,
+      id, name, isWithoutMission: without, drawn, missionElo: missionElo.ratings.get(id) ?? 1500,
       drawnRate: drawn === null || totalDrawn === 0 ? null : drawn / totalDrawn,
       kept, keptRate: without
         ? kept === null || totalDrawn === 0 ? null : kept / totalDrawn
