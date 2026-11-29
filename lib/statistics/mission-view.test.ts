@@ -80,6 +80,11 @@ test("Sortierung und Top-3-Rankings werden für jeden Filter unabhängig neu ber
   assert.equal(four.rankings.averagePlacement.m1, 1);
   assert.equal(five.rankings.averagePlacement.m2, 1);
   assert.notDeepEqual(four.rankings.averagePoints, five.rankings.averagePoints);
+  for (const statistics of [total, four, five]) {
+    const placements = statistics.rows.map((row) => row.averagePlacement).filter((value): value is number => value !== null);
+    assert.deepEqual(placements, [...placements].sort((left, right) => left - right));
+    assert.ok(Object.keys(statistics.rankings.missionElo).length > 0);
+  }
 });
 
 test("leere Filtermenge erzeugt gültige leere Statistik und Zeitachse", () => {

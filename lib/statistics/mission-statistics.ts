@@ -32,8 +32,7 @@ const ascendingNullable = (left: number | null, right: number | null) => {
 };
 
 export function compareMissionRows(left: MissionStatisticRow, right: MissionStatisticRow) {
-  return right.missionElo - left.missionElo
-    || ascendingNullable(left.averagePlacement, right.averagePlacement)
+  return ascendingNullable(left.averagePlacement, right.averagePlacement)
     || descendingNullable(left.winRate, right.winRate)
     || descendingNullable(left.averagePoints, right.averagePoints)
     || left.name.localeCompare(right.name, "de")

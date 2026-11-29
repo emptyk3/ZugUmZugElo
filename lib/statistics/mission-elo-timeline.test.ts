@@ -46,5 +46,5 @@ test("Leere Auswertung und beide Diagrammsteuerungen bleiben unabhängig", () =>
   assert.match(eloChart, /Alle ausblenden/);
   assert.match(eloChart, /setVisible/);
   assert.match(placementChart, /setVisible/);
-  assert.ok(page.indexOf("<MissionEloTimelineChart") < page.indexOf("<MissionPlacementTimelineChart"));
+  assert.ok(page.indexOf("<MissionPlacementTimelineChart") < page.indexOf("<MissionEloTimelineChart"));
 });

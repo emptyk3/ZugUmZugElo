@@ -115,6 +115,14 @@ test("Standardsortierung verwendet Ø Platz, Sieg-%, Ø Punkte, Name und stabile
   assert.deepEqual(rows.sort(compareMissionRows).map((entry) => entry.id), ["without-mission", "win", "points", "alpha-a", "alpha-b", "low", "none"]);
 });
 
+test("Missions-Elo beeinflusst weder die Ø-Platz-Sortierung noch deren Gleichstands-Tiebreaker", () => {
+  const first = { ...rankedRow("first", 1), averagePlacement: 2, missionElo: 1800, winRate: .9 };
+  const second = { ...rankedRow("second", 1), averagePlacement: 1.5, missionElo: 1200, winRate: .2 };
+  const third = { ...rankedRow("third", 1), averagePlacement: 2, missionElo: 1100, winRate: .8 };
+  assert.deepEqual([first, second, third].sort(compareMissionRows).map(({ id }) => id), ["second", "first", "third"]);
+  assert.deepEqual(createMissionRankings([first, second, third]).missionElo, { first: 1, second: 2, third: 3 });
+});
+
 test("Missions-UI enthält σ-Spalten, ±-Spalte, Vorzeichen, Sortierhinweis und Rangkennzeichnung", () => {
   const page = readFileSync("app/statistik/page.tsx", "utf8");
   const statistics = readFileSync("lib/statistics/mission-statistics.ts", "utf8");
@@ -127,7 +135,9 @@ test("Missions-UI enthält σ-Spalten, ±-Spalte, Vorzeichen, Sortierhinweis und
   assert.match(page, /value > 0 \? `\+\$\{number/);
   assert.match(page, /value < 0 \? `−\$\{number/);
   assert.match(page, /averageRatingChange/);
-  assert.match(page, /Die Reihenfolge richtet sich nach der Missions-Elo/);
+  assert.match(page, /Die Reihenfolge richtet sich nach der durchschnittlichen Platzierung/);
+  assert.match(page, /previousPlacement - row\.averagePlacement/);
+  assert.doesNotMatch(page, /previousElo/);
   assert.match(page, /Bei der Auswertung von Missionen werden nur Partien berücksichtigt, in denen die jeweilige Mission behalten wurde/);
   assert.match(page, /„Ohne Mission“ umfasst alle Partien, in denen die gezogene Mission nicht behalten wurde/);
   assert.doesNotMatch(page, /Mission 1–6/);
