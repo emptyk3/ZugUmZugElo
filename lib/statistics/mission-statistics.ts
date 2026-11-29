@@ -61,9 +61,8 @@ export function createMissionRankings(rows: MissionStatisticRow[]) {
   })) as Record<MissionMetric, Record<string, MissionRank>>;
 }
 
-export function calculateMissionStatistics(games: StatisticsGame[], catalog: MissionCatalogItem[]) {
+export function calculateMissionStatistics(games: StatisticsGame[], catalog: MissionCatalogItem[], missionElo = calculateGlobalMissionElo(games, catalog)) {
   const sortedGames = [...games].sort(compareGames);
-  const missionElo = calculateGlobalMissionElo(sortedGames, catalog);
   const entries = sortedGames.flatMap((game) => game.participants.map((row) => ({ game, row })));
   const totalDrawn = entries.filter((entry) => catalog.some((mission) => mission.id === entry.row.missionId)).length;
   const summarize = (id: string, name: string, relevant: typeof entries, drawn: number | null, kept: number | null, without = false): MissionStatisticRow => {

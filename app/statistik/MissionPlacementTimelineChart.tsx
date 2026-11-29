@@ -6,16 +6,11 @@ import { CartesianGrid, ComposedChart, Line, ResponsiveContainer, Scatter, Toolt
 import { buildMissionPlacementBranches, buildMissionPlacementTooltipRows, type MissionPlacementTimeline } from "@/lib/statistics/mission-placement-timeline";
 import { hideAllMissionLines, missionLineKey, onlyMissionAverages, toggleMissionLine, type MissionLineKind } from "@/lib/statistics/mission-placement-timeline-visibility";
 import { selectTimelineTicks } from "@/lib/statistics/game-points-timeline-visuals";
+import { missionPalette as palette } from "@/lib/statistics/mission-colors";
 import styles from "./page.module.css";
 
 type MissionPlacementChartGame = Omit<MissionPlacementTimeline["entries"][number], "playedAt"> & { playedAt: string };
 type Props = { series: MissionPlacementTimeline["series"]; entries: MissionPlacementChartGame[]; maximumPlacement: number };
-const palette = [
-  { light: "#ef9a9a", dark: "#c62828" }, { light: "#ffb74d", dark: "#ef6c00" },
-  { light: "#f4d35e", dark: "#c99700" }, { light: "#81c784", dark: "#2e7d32" },
-  { light: "#90caf9", dark: "#1565c0" }, { light: "#ce93d8", dark: "#7b1fa2" },
-  { light: "#9e9e9e", dark: "#212121" },
-] as const;
 const shortDate = (timestamp: number) => new Intl.DateTimeFormat("de-AT", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "Europe/Vienna" }).format(new Date(timestamp));
 const fullDate = (timestamp: number) => new Intl.DateTimeFormat("de-AT", { dateStyle: "medium", timeZone: "Europe/Vienna" }).format(new Date(timestamp));
 const average = (value: number) => new Intl.NumberFormat("de-AT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
