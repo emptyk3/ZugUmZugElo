@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { buildMissionStatisticsView } from "./mission-view.ts";
-import { MISSION_ROLLING_WINDOW, rollingLinePoints, rollingPlacementAverages, rollingTooltipRows } from "./mission-rolling-average.ts";
+import { MISSION_ROLLING_WINDOW, buildRollingDisplayEntries, rollingGameIdNearestPosition, rollingLinePoints, rollingPlacementAverages, rollingTooltipRows } from "./mission-rolling-average.ts";
 import type { StatisticsGame } from "./types.ts";
 
 const catalog = ["a", "b", "c", "d", "e", "f"].map((id, sortOrder) => ({ id, name: id, sortOrder }));
@@ -44,6 +44,33 @@ test("jede Mission beginnt beim 20. eigenen Einsatz und endet bei ihrem letzten 
   assert.equal(entries[19].visualPosition, view.timeline.entries[19].visualPosition);
   assert.equal(entries[20].visualPosition, view.timeline.entries[20].visualPosition);
   assert.equal(rollingTooltipRows(entries[18], view.rollingTimeline.series, new Set(["a"]))[0].rollingAverage, null);
+  const display = buildRollingDisplayEntries(entries, ["a"]);
+  assert.deepEqual(display[18].displayValues.a, []);
+  assert.deepEqual(display[19].displayValues.a, [1]);
+  assert.deepEqual(display[20].displayValues.a, [1]);
+  assert.deepEqual(display[21].displayValues.a, [1]);
+  assert.deepEqual(rollingTooltipRows(entries[20], view.rollingTimeline.series, new Set(["a"])), []);
+});
+
+test("Fortführung endet mit dem letzten echten Einsatz und zeichnet Sprünge ohne Interpolation", () => {
+  const entries = [
+    { gameId: "before", visualPosition: 1, missionValues: { a: [], b: [] } },
+    { gameId: "start", visualPosition: 2, missionValues: { a: [2], b: [] } },
+    { gameId: "pause", visualPosition: 3, missionValues: { a: [], b: [3] } },
+    { gameId: "resume", visualPosition: 4, missionValues: { a: [2.5, 2.6], b: [] } },
+    { gameId: "after", visualPosition: 5, missionValues: { a: [], b: [] } },
+  ];
+  const display = buildRollingDisplayEntries(entries, ["a", "b"]);
+  assert.deepEqual(display.map((entry) => entry.displayValues.a), [[], [2], [2], [2.5, 2.6], []]);
+  assert.deepEqual(entries.map((entry) => entry.missionValues.a), [[], [2], [], [2.5, 2.6], []]);
+  assert.deepEqual(display[2].displayValues.b, [3]);
+  assert.equal(display[2].visualPosition, rollingLinePoints(display, "b")[0].visualPosition);
+  assert.deepEqual(rollingLinePoints(display, "a").map(({ gameId, visualPosition, value }) => [gameId, visualPosition, value]), [
+    ["start", 2, 2], ["pause", 3, 2], ["resume", 4, 2], ["resume", 4, 2.5], ["resume", 4, 2.6],
+  ]);
+  assert.equal(rollingGameIdNearestPosition(display, 3), "pause");
+  assert.equal(rollingGameIdNearestPosition(display, 3.8), "resume");
+  assert.equal(rollingGameIdNearestPosition(display, Number.NaN), null);
 });
 
 test("Ohne Mission zählt mehrere Ergebnisse derselben Partie einzeln und Tooltip zeigt alle Platzierungen", () => {
@@ -58,10 +85,11 @@ test("Ohne Mission zählt mehrere Ergebnisse derselben Partie einzeln und Toolti
   assert.deepEqual(rows.map((row) => row.placement), [2, 3, 4]);
   assert.equal(rows[0].rollingAverage, null);
   assert.ok(rows.slice(1).every((row) => row.rollingAverage !== null));
-  const line = rollingLinePoints(entries, "without-mission");
+  const display = buildRollingDisplayEntries(entries, ["without-mission"]);
+  const line = rollingLinePoints(display, "without-mission");
   const expected = rollingPlacementAverages(Array.from({ length: 11 }, () => [2, 3, 4]).flat()).filter((value): value is number => value !== null);
-  assert.deepEqual(line.map((point) => point.value), expected);
-  assert.equal(line.length, 14);
+  assert.deepEqual(line.filter((point) => point.observationIndex >= 0).map((point) => point.value), expected);
+  assert.equal(line.length, 18);
   assert.equal(line.filter((point) => point.gameId === entries[6].gameId).length, 2);
   assert.equal(line.filter((point) => point.gameId === entries[6].gameId)[0].visualPosition, line.filter((point) => point.gameId === entries[6].gameId)[1].visualPosition);
   assert.equal(line.at(-1)?.gameId, entries.at(-1)?.gameId);
@@ -79,6 +107,17 @@ test("Gesamt, Vierer und Fünfer berechnen ihre ersten 20 Einsätze unabhängig"
   assert.equal(buildMissionStatisticsView([], catalog, "gesamt").rollingTimeline.hasValues, false);
 });
 
+test("partiebasierte Anzeige beginnt in allen drei Filtern erst beim 20. tatsächlichen Einsatz", () => {
+  const games = Array.from({ length: 42 }, (_, index) => game(index, index % 2 ? 5 : 4));
+  for (const filter of ["gesamt", "4", "5"] as const) {
+    const timeline = buildMissionStatisticsView(games, catalog, filter).rollingTimeline;
+    const display = buildRollingDisplayEntries(timeline.entries, ["a"]);
+    assert.ok(display.slice(0, 19).every((entry) => entry.displayValues.a.length === 0));
+    assert.deepEqual(display[19].displayValues.a, [1]);
+    assert.equal(rollingLinePoints(display, "a").filter((point) => point.observationIndex >= 0).length, timeline.entries.length - 19);
+  }
+});
+
 test("Diagramm nutzt gemeinsame Farben, einzelne Checkboxen und steht zwischen den bestehenden Diagrammen", () => {
   const page = readFileSync("app/statistik/page.tsx", "utf8");
   const chart = readFileSync("app/statistik/MissionRollingTimelineChart.tsx", "utf8");
@@ -91,7 +130,10 @@ test("Diagramm nutzt gemeinsame Farben, einzelne Checkboxen und steht zwischen d
   assert.match(chart, /reversed ticks=\{yTicks\}/);
   assert.match(chart, /Noch nicht genügend Daten/);
   assert.match(chart, /shape=\{\(\) => <circle r=\{0\} \/>\}/);
-  assert.match(chart, /activeShape=\{\{ r: 5 \}\}/);
+  assert.match(chart, /activeShape=\{\(\) => <circle r=\{0\} \/>\}/);
+  assert.match(chart, /<ReferenceDot/);
+  assert.match(chart, /rollingGameIdNearestPosition/);
   assert.match(chart, /rollingTooltipRows/);
-  assert.match(chart, /hasSelectedAverage/);
+  assert.match(chart, /entry\.displayValues\[mission\.id\]\.length > 0/);
+  assert.match(chart, /x=\{selectedGame\.visualPosition\}/);
 });
