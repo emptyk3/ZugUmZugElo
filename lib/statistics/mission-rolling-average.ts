@@ -54,32 +54,35 @@ export function rollingTooltipRows(entry: MissionRollingEntry, series: MissionPl
     : []).sort((a, b) => a.placement - b.placement || a.participantId.localeCompare(b.participantId));
 }
 
-export function buildRollingDisplayEntries<T extends Pick<MissionRollingEntry, "missionValues">>(entries: readonly T[], missionIds: readonly string[]) {
-  const lastActualIndex = new Map(missionIds.map((id) => [id, entries.findLastIndex((entry) => entry.missionValues[id].length > 0)]));
-  const lastAverage = new Map<string, number>();
-  return entries.map((entry, gameIndex) => {
-    const displayValues: Record<string, number[]> = {};
-    for (const id of missionIds) {
-      const actual = entry.missionValues[id];
-      if (actual.length) lastAverage.set(id, actual[actual.length - 1]);
-      const carried = lastAverage.get(id);
-      displayValues[id] = actual.length ? actual : carried !== undefined && gameIndex < lastActualIndex.get(id)! ? [carried] : [];
-    }
-    return { ...entry, displayValues };
-  });
+export function rollingVisibleEntries<T extends Pick<MissionRollingEntry, "missionValues">>(entries: readonly T[], missionIds: readonly string[]): T[] {
+  const hasPoint = (entry: T) => missionIds.some((id) => entry.missionValues[id].length > 0);
+  const first = entries.findIndex(hasPoint);
+  return first < 0 ? [] : entries.slice(first, entries.findLastIndex(hasPoint) + 1);
 }
 
-export function rollingLinePoints(entries: Array<Pick<MissionRollingEntry, "gameId" | "visualPosition" | "missionValues"> & { displayValues: Record<string, number[]> }>, missionId: string) {
-  let previous: number | undefined;
-  return entries.flatMap((entry) => {
-    const values = entry.displayValues[missionId];
-    const step = entry.missionValues[missionId].length && previous !== undefined
-      ? [{ gameId: entry.gameId, visualPosition: entry.visualPosition, value: previous, observationIndex: -1 }]
-      : [];
-    const points = values.map((value, observationIndex) => ({ gameId: entry.gameId, visualPosition: entry.visualPosition, value, observationIndex }));
-    if (values.length) previous = values[values.length - 1];
-    return [...step, ...points];
-  });
+export function rollingLinePoints(entries: Array<Pick<MissionRollingEntry, "gameId" | "visualPosition" | "missionValues">>, missionId: string) {
+  return entries.flatMap((entry) => entry.missionValues[missionId].map((value, observationIndex) => ({
+    gameId: entry.gameId, visualPosition: entry.visualPosition, value, observationIndex,
+  })));
+}
+
+export function rollingHoverValues(entries: readonly Pick<MissionRollingEntry, "visualPosition" | "missionValues">[], missionId: string, gameIndex: number): number[] {
+  const selected = entries[gameIndex];
+  if (!selected) return [];
+  const actual = selected.missionValues[missionId];
+  if (actual.length) return actual;
+  let before = gameIndex - 1;
+  let after = gameIndex + 1;
+  while (before >= 0 && !entries[before].missionValues[missionId].length) before--;
+  while (after < entries.length && !entries[after].missionValues[missionId].length) after++;
+  if (before < 0 || after >= entries.length) return [];
+  const previous = entries[before];
+  const next = entries[after];
+  const distance = next.visualPosition - previous.visualPosition;
+  if (distance <= 0) return [];
+  const from = previous.missionValues[missionId].at(-1)!;
+  const to = next.missionValues[missionId][0];
+  return [from + (to - from) * (selected.visualPosition - previous.visualPosition) / distance];
 }
 
 export function rollingGameIdNearestPosition(entries: readonly Pick<MissionRollingEntry, "gameId" | "visualPosition">[], position: number): string | null {
