@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { buildMissionStatisticsView } from "./mission-view.ts";
-import { MISSION_ROLLING_WINDOW, rollingPlacementAverages, rollingTooltipRows } from "./mission-rolling-average.ts";
+import { MISSION_ROLLING_WINDOW, rollingLinePoints, rollingPlacementAverages, rollingTooltipRows } from "./mission-rolling-average.ts";
 import type { StatisticsGame } from "./types.ts";
 
 const catalog = ["a", "b", "c", "d", "e", "f"].map((id, sortOrder) => ({ id, name: id, sortOrder }));
@@ -43,10 +43,10 @@ test("jede Mission beginnt beim 20. eigenen Einsatz und endet bei ihrem letzten 
   assert.equal(entries[21].missionValues.a[0], 1);
   assert.equal(entries[19].visualPosition, view.timeline.entries[19].visualPosition);
   assert.equal(entries[20].visualPosition, view.timeline.entries[20].visualPosition);
-  assert.equal(rollingTooltipRows(entries[18], view.rollingTimeline.series, new Set(["a"])).length, 0);
+  assert.equal(rollingTooltipRows(entries[18], view.rollingTimeline.series, new Set(["a"]))[0].rollingAverage, null);
 });
 
-test("Ohne Mission zählt mehrere Ergebnisse derselben Partie einzeln und Tooltip sortiert nach Wert", () => {
+test("Ohne Mission zählt mehrere Ergebnisse derselben Partie einzeln und Tooltip zeigt alle Platzierungen", () => {
   const games = Array.from({ length: 11 }, (_, index) => game(index, 4, true));
   const view = buildMissionStatisticsView(games, catalog, "4");
   const entries = view.rollingTimeline.entries;
@@ -54,8 +54,17 @@ test("Ohne Mission zählt mehrere Ergebnisse derselben Partie einzeln und Toolti
   assert.equal(entries[6].missionValues["without-mission"].length, 2);
   assert.equal(entries[6].visualPosition, view.timeline.entries[6].visualPosition);
   const rows = rollingTooltipRows(entries[6], view.rollingTimeline.series, new Set(["without-mission"]));
-  assert.equal(rows.length, 2);
-  assert.ok(rows[0].value <= rows[1].value);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.map((row) => row.placement), [2, 3, 4]);
+  assert.equal(rows[0].rollingAverage, null);
+  assert.ok(rows.slice(1).every((row) => row.rollingAverage !== null));
+  const line = rollingLinePoints(entries, "without-mission");
+  const expected = rollingPlacementAverages(Array.from({ length: 11 }, () => [2, 3, 4]).flat()).filter((value): value is number => value !== null);
+  assert.deepEqual(line.map((point) => point.value), expected);
+  assert.equal(line.length, 14);
+  assert.equal(line.filter((point) => point.gameId === entries[6].gameId).length, 2);
+  assert.equal(line.filter((point) => point.gameId === entries[6].gameId)[0].visualPosition, line.filter((point) => point.gameId === entries[6].gameId)[1].visualPosition);
+  assert.equal(line.at(-1)?.gameId, entries.at(-1)?.gameId);
   assert.deepEqual(rollingTooltipRows(entries[6], view.rollingTimeline.series, new Set()), []);
 });
 
@@ -81,4 +90,8 @@ test("Diagramm nutzt gemeinsame Farben, einzelne Checkboxen und steht zwischen d
   assert.match(chart, /Alle einblenden/);
   assert.match(chart, /reversed ticks=\{yTicks\}/);
   assert.match(chart, /Noch nicht genügend Daten/);
+  assert.match(chart, /shape=\{\(\) => <circle r=\{0\} \/>\}/);
+  assert.match(chart, /activeShape=\{\{ r: 5 \}\}/);
+  assert.match(chart, /rollingTooltipRows/);
+  assert.match(chart, /hasSelectedAverage/);
 });
