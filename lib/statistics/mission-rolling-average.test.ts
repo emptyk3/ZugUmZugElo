@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { buildMissionStatisticsView } from "./mission-view.ts";
+import { MISSION_ROLLING_WINDOW, rollingPlacementAverages, rollingTooltipRows } from "./mission-rolling-average.ts";
+import type { StatisticsGame } from "./types.ts";
+
+const catalog = ["a", "b", "c", "d", "e", "f"].map((id, sortOrder) => ({ id, name: id, sortOrder }));
+const game = (index: number, count: 4 | 5 = 4, without = false): StatisticsGame => ({
+  id: `g${index}`, playedAt: new Date(Date.UTC(2026, 0, index + 1, 12)), createdAt: new Date(Date.UTC(2026, 0, index + 1, 13)),
+  participants: Array.from({ length: count }, (_, participantIndex) => ({
+    id: `g${index}-p${participantIndex}`, playerId: `p${participantIndex}`, alias: `P${participantIndex}`, imageUrl: null,
+    points: 150 - participantIndex * 10, placement: participantIndex + 1,
+    ratingBefore: 1500, ratingChange: 0, ratingAfter: 1500,
+    missionId: participantIndex === 0 ? "a" : participantIndex === 1 ? "b" : "c",
+    missionKept: !(without && participantIndex > 0),
+  })),
+});
+
+test("Fenster benötigt exakt 20 Beobachtungen und verschiebt sich ab der 21.", () => {
+  assert.equal(MISSION_ROLLING_WINDOW, 20);
+  assert.deepEqual(rollingPlacementAverages([]), []);
+  assert.deepEqual(rollingPlacementAverages([1]), [null]);
+  const values = Array.from({ length: 22 }, (_, index) => index + 1);
+  const result = rollingPlacementAverages(values);
+  assert.ok(result.slice(0, 19).every((value) => value === null));
+  assert.equal(result[19], 10.5);
+  assert.equal(result[20], 11.5);
+  assert.equal(result[21], 12.5);
+  assert.equal(rollingPlacementAverages(Array(19).fill(2)).at(-1), null);
+  assert.equal(rollingPlacementAverages([1, ...Array(19).fill(2)])[19], 1.95);
+});
+
+test("jede Mission beginnt beim 20. eigenen Einsatz und endet bei ihrem letzten Einsatz", () => {
+  const games = Array.from({ length: 22 }, (_, index) => game(index));
+  games[20].participants[0].missionId = "b";
+  const view = buildMissionStatisticsView(games, catalog, "4");
+  const entries = view.rollingTimeline.entries;
+  assert.equal(entries.length, 22);
+  assert.ok(entries.slice(0, 19).every((entry) => entry.missionValues.a.length === 0));
+  assert.equal(entries[19].missionValues.a[0], 1);
+  assert.equal(entries[20].missionValues.a.length, 0);
+  assert.equal(entries[21].missionValues.a[0], 1);
+  assert.equal(entries[19].visualPosition, view.timeline.entries[19].visualPosition);
+  assert.equal(entries[20].visualPosition, view.timeline.entries[20].visualPosition);
+  assert.equal(rollingTooltipRows(entries[18], view.rollingTimeline.series, new Set(["a"])).length, 0);
+});
+
+test("Ohne Mission zählt mehrere Ergebnisse derselben Partie einzeln und Tooltip sortiert nach Wert", () => {
+  const games = Array.from({ length: 11 }, (_, index) => game(index, 4, true));
+  const view = buildMissionStatisticsView(games, catalog, "4");
+  const entries = view.rollingTimeline.entries;
+  assert.equal(entries[5].missionValues["without-mission"].length, 0);
+  assert.equal(entries[6].missionValues["without-mission"].length, 2);
+  assert.equal(entries[6].visualPosition, view.timeline.entries[6].visualPosition);
+  const rows = rollingTooltipRows(entries[6], view.rollingTimeline.series, new Set(["without-mission"]));
+  assert.equal(rows.length, 2);
+  assert.ok(rows[0].value <= rows[1].value);
+  assert.deepEqual(rollingTooltipRows(entries[6], view.rollingTimeline.series, new Set()), []);
+});
+
+test("Gesamt, Vierer und Fünfer berechnen ihre ersten 20 Einsätze unabhängig", () => {
+  const games = Array.from({ length: 20 }, (_, index) => game(index, index % 2 ? 5 : 4));
+  const total = buildMissionStatisticsView(games, catalog, "gesamt").rollingTimeline;
+  const four = buildMissionStatisticsView(games, catalog, "4").rollingTimeline;
+  const five = buildMissionStatisticsView(games, catalog, "5").rollingTimeline;
+  assert.equal(total.entries.at(-1)!.missionValues.a.length, 1);
+  assert.ok(four.entries.every((entry) => entry.missionValues.a.length === 0));
+  assert.ok(five.entries.every((entry) => entry.missionValues.a.length === 0));
+  assert.equal(buildMissionStatisticsView([], catalog, "gesamt").rollingTimeline.hasValues, false);
+});
+
+test("Diagramm nutzt gemeinsame Farben, einzelne Checkboxen und steht zwischen den bestehenden Diagrammen", () => {
+  const page = readFileSync("app/statistik/page.tsx", "utf8");
+  const chart = readFileSync("app/statistik/MissionRollingTimelineChart.tsx", "utf8");
+  assert.ok(page.indexOf("<MissionPlacementTimelineChart") < page.indexOf("<MissionRollingTimelineChart"));
+  assert.ok(page.indexOf("<MissionRollingTimelineChart") < page.indexOf("<MissionEloTimelineChart"));
+  assert.match(chart, /missionPalette/);
+  assert.match(chart, /MISSION_ROLLING_WINDOW/);
+  assert.match(chart, /Alle ausblenden/);
+  assert.match(chart, /Alle einblenden/);
+  assert.match(chart, /reversed ticks=\{yTicks\}/);
+  assert.match(chart, /Noch nicht genügend Daten/);
+});
